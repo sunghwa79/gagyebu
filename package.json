@@ -1,0 +1,23 @@
+{
+  "name": "gagyebu",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "부부 공용 가계부 — 마찰 없는 한 줄 입력",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^7.3.6",
+    "vitest": "^3.2.7"
+  }
+}

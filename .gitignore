@@ -1,0 +1,20 @@
+# 의존성 / 빌드 산출물
+node_modules/
+dist/
+dist-ssr/
+
+# 환경변수 / 시크릿
+.env
+.env.*
+!.env.example
+
+# 가계부 백업·내보내기 데이터 (개인 소비내역 — 절대 커밋 금지)
+*가계부백업*.json
+gagyebu-backup*.json
+export*.json
+backup*.json
+
+# 로그 / 캐시
+*.log
+.vite/
+.DS_Store
