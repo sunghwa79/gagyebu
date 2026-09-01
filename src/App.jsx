@@ -1,7 +1,7 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { CATEGORIES, UNCATEGORIZED } from "./lib/categories.js";
 import { parseEntry } from "./lib/parse.js";
-import { monthKey, dayKey } from "./lib/kst.js";
+import { monthKey, dayKey, prevMonthKey } from "./lib/kst.js";
 import * as store from "./lib/store.js";
 
 const won = (n) => n.toLocaleString("ko-KR") + "원";
@@ -237,26 +237,50 @@ function CalendarTab({ expenses, refresh }) {
 }
 
 function SummaryTab({ expenses, month }) {
-  const thisMonth = useMemo(() => expenses.filter((x) => x.month === month), [expenses, month]);
+  // 보고 있는 월 (기본: 이번 달). 이전/다음 버튼으로 지난 달 실적도 조회.
+  const [viewMonth, setViewMonth] = useState(month);
   const [limit, setLimit] = useState(() => store.limitForMonth(month));
+
+  // 월을 바꾸면 그 달의 가용 금액을 다시 불러온다.
+  useEffect(() => {
+    setLimit(store.limitForMonth(viewMonth));
+  }, [viewMonth]);
+
+  const isCurrent = viewMonth === month;
+  const [vy, vm] = viewMonth.split("-").map(Number);
+
+  function shiftMonth(delta) {
+    const nd = new Date(Date.UTC(vy, vm - 1 + delta, 1));
+    const nk = `${nd.getUTCFullYear()}-${String(nd.getUTCMonth() + 1).padStart(2, "0")}`;
+    if (nk > month) return; // 이번 달 이후(미래)로는 이동하지 않음
+    setViewMonth(nk);
+  }
 
   function changeLimit(val) {
     const digits = String(val).replace(/[^\d]/g, "");
     const amount = Math.max(0, Number(digits) || 0);
-    store.setMonthlyLimit(month, amount);
+    store.setMonthlyLimit(viewMonth, amount);
     setLimit(amount);
   }
 
+  const monthRows = useMemo(() => expenses.filter((x) => x.month === viewMonth), [expenses, viewMonth]);
   const totals = useMemo(() => {
     const t = {};
-    for (const x of thisMonth) t[x.category] = (t[x.category] || 0) + x.amount;
+    for (const x of monthRows) t[x.category] = (t[x.category] || 0) + x.amount;
     return t;
-  }, [thisMonth]);
+  }, [monthRows]);
 
-  const grandTotal = thisMonth.reduce((s, x) => s + x.amount, 0); // 미분류 포함
-  const uncatCount = thisMonth.filter((x) => x.category === UNCATEGORIZED).length;
+  const grandTotal = monthRows.reduce((s, x) => s + x.amount, 0); // 미분류 포함
+  const uncatCount = monthRows.filter((x) => x.category === UNCATEGORIZED).length;
   const remain = limit - grandTotal; // 잔액(음수면 초과)
   const usedPct = limit > 0 ? Math.min(100, Math.round((grandTotal / limit) * 100)) : 0;
+
+  // 전월 대비 증감 (지출 기준)
+  const prevTotal = useMemo(() => {
+    const pm = prevMonthKey(viewMonth);
+    return expenses.filter((x) => x.month === pm).reduce((s, x) => s + x.amount, 0);
+  }, [expenses, viewMonth]);
+  const diff = grandTotal - prevTotal;
 
   // 항목별 누적: 금액 큰 순으로 나열. 바 길이는 '가장 많이 쓴 항목' 대비 비율.
   const cats = CATEGORIES.map((c) => ({ c, spent: totals[c] || 0 })).filter((x) => x.spent > 0);
@@ -265,9 +289,18 @@ function SummaryTab({ expenses, month }) {
 
   return (
     <section>
+      {/* 월 이동 (지난 달 실적 조회) */}
+      <div className="cal-nav">
+        <button className="mini" onClick={() => shiftMonth(-1)}>‹ 이전 달</button>
+        <span className="cal-title">
+          {vy}년 {vm}월{isCurrent && <span className="now-badge">이번 달</span>}
+        </span>
+        <button className="mini" onClick={() => shiftMonth(1)} disabled={isCurrent}>다음 달 ›</button>
+      </div>
+
       {/* 가용 금액 입력 */}
       <div className="limit-card">
-        <label htmlFor="monthLimit">이번 달 가용 금액</label>
+        <label htmlFor="monthLimit">가용 금액</label>
         <div className="limit-input">
           <input
             id="monthLimit"
@@ -288,7 +321,7 @@ function SummaryTab({ expenses, month }) {
           <div className="s3-val">{won(limit)}</div>
         </div>
         <div className="s3-item">
-          <div className="s3-label">이번 달 지출</div>
+          <div className="s3-label">지출</div>
           <div className="s3-val spend">{won(grandTotal)}</div>
         </div>
         <div className="s3-item">
@@ -305,6 +338,17 @@ function SummaryTab({ expenses, month }) {
         </div>
       )}
 
+      {prevTotal > 0 && (
+        <div className="hint mom">
+          전월 {won(prevTotal)} 대비{" "}
+          <span className={diff > 0 ? "up" : diff < 0 ? "down" : ""}>
+            {diff > 0 ? "▲ " : diff < 0 ? "▼ " : "± "}
+            {won(Math.abs(diff))} ({diff >= 0 ? "+" : "-"}
+            {Math.round((Math.abs(diff) / prevTotal) * 100)}%)
+          </span>
+        </div>
+      )}
+
       {uncatCount > 0 && (
         <div className="nudge">미분류 {uncatCount}건 — 입력 탭에서 분류하면 항목 집계가 정확해져요.</div>
       )}
@@ -312,7 +356,7 @@ function SummaryTab({ expenses, month }) {
       {/* 항목별 누적 금액 */}
       <h3 className="sec-title">항목별 지출</h3>
       <ul className="bars">
-        {cats.length === 0 && <li className="empty">아직 이번 달 지출이 없어요.</li>}
+        {cats.length === 0 && <li className="empty">이 달엔 지출 내역이 없어요.</li>}
         {cats.map(({ c, spent }) => {
           const pct = maxSpent > 0 ? Math.round((spent / maxSpent) * 100) : 0;
           const share = grandTotal > 0 ? Math.round((spent / grandTotal) * 100) : 0;

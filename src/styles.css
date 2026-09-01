@@ -130,6 +130,11 @@ section { padding: 16px 18px; }
 /* ── 달력 탭 ───────────────────────────── */
 .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .cal-title { font-size: 14px; font-weight: 600; }
+.now-badge { font-size: 11px; color: var(--accent); margin-left: 6px; font-weight: 600; }
+.mini:disabled { opacity: 0.35; cursor: default; }
+.mom { margin-top: 4px; margin-bottom: 0; }
+.mom .up { color: var(--err); font-weight: 600; }   /* 지출 증가 = 빨강(주의) */
+.mom .down { color: #1a7f37; font-weight: 600; }     /* 지출 감소 = 초록(좋음) */
 
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal-head { margin-bottom: 4px; }
