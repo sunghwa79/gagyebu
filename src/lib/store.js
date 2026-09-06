@@ -10,6 +10,7 @@ const K = {
   rules: "gagyebu.rules",
   budgets: "gagyebu.budgets",
   limits: "gagyebu.limits", // 월 가용 금액(항목 무관 총액) { "2026-07": 2000000 }
+  backup: "gagyebu.backupMeta", // 마지막 백업 { at: ISO시각, n: 백업 당시 지출 건수 }
 };
 
 function read(key, fallback) {
@@ -32,6 +33,17 @@ let _id = Date.now();
 function nextId() {
   _id += 1;
   return String(_id);
+}
+
+// 백업 메타 — 마지막으로 내보내기(백업)한 시각과 그때의 지출 건수.
+// 백업 알림 배너가 "새 입력이 있고 하루 지났는지"를 판단하는 근거.
+export function getBackupMeta() {
+  return read(K.backup, null);
+}
+export function markBackup(n) {
+  const meta = { at: new Date().toISOString(), n };
+  write(K.backup, meta);
+  return meta;
 }
 
 export function loadExpenses() {

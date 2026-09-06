@@ -18,13 +18,55 @@ function tierOf(total) {
   return SPEND_TIERS.findIndex((t) => total < t.max);
 }
 
+// 백업 파일을 공유 시트(카톡/드라이브)로 보내거나, 미지원 시 파일 다운로드.
+// 성공 시 true 반환(백업 시각 기록용). 사용자가 공유를 취소하면 false.
+async function shareBackup() {
+  const json = store.exportAll();
+  const fname = `가계부백업_${dayKey()}.json`;
+  const file = new File([json], fname, { type: "application/json" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "가계부 백업" });
+      return true;
+    }
+  } catch {
+    return false; // 공유 시트에서 취소 → 백업 안 된 것으로 처리
+  }
+  // 공유 미지원 → 파일 다운로드로 대체
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fname;
+  a.click();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
 export default function App() {
   const [tab, setTab] = useState("input");
   const [expenses, setExpenses] = useState(() => store.loadExpenses());
+  const [backupMeta, setBackupMeta] = useState(() => store.getBackupMeta());
+  const [dismissed, setDismissed] = useState(false);
   const rules = store.loadRules(); // 시드 + 학습분 (매 렌더 재계산해도 가벼움)
   const month = monthKey();
 
   const refresh = useCallback(() => setExpenses(store.loadExpenses()), []);
+
+  // 백업 알림 판단: 데이터가 있고, 마지막 백업 이후 '건수가 달라졌고' 하루 이상 지났을 때.
+  const lastAt = backupMeta?.at || null;
+  const daysSince = lastAt ? Math.floor((Date.now() - new Date(lastAt).getTime()) / 86400000) : Infinity;
+  const changed = !backupMeta || expenses.length !== backupMeta.n;
+  const needBackup = expenses.length > 0 && !dismissed && changed && daysSince >= 1;
+
+  // 백업 실행(배너·백업탭 공용). 성공 시 백업 시각 기록.
+  const doBackup = useCallback(async () => {
+    const ok = await shareBackup();
+    if (ok) {
+      setBackupMeta(store.markBackup(store.loadExpenses().length));
+      setDismissed(true);
+    }
+    return ok;
+  }, []);
 
   return (
     <div className="app">
@@ -40,10 +82,23 @@ export default function App() {
         <button className={tab === "data" ? "on" : ""} onClick={() => setTab("data")}>백업</button>
       </nav>
 
+      {needBackup && (
+        <div className="backup-banner">
+          <span className="bb-msg">
+            💾 {lastAt ? `마지막 백업 후 ${daysSince}일 · 새로 입력한 내역이 있어요.` : "아직 백업한 적이 없어요."}
+            {" "}데이터가 사라지지 않게 지금 백업하세요.
+          </span>
+          <div className="bb-actions">
+            <button className="bb-primary" onClick={doBackup}>지금 백업</button>
+            <button className="bb-dismiss" onClick={() => setDismissed(true)}>나중에</button>
+          </div>
+        </div>
+      )}
+
       {tab === "input" && <InputTab rules={rules} expenses={expenses} refresh={refresh} month={month} />}
       {tab === "calendar" && <CalendarTab expenses={expenses} refresh={refresh} />}
       {tab === "summary" && <SummaryTab expenses={expenses} month={month} />}
-      {tab === "data" && <DataTab expenses={expenses} refresh={refresh} />}
+      {tab === "data" && <DataTab expenses={expenses} refresh={refresh} onBackup={doBackup} />}
     </div>
   );
 }
@@ -375,9 +430,15 @@ function SummaryTab({ expenses, month }) {
   );
 }
 
-function DataTab({ expenses, refresh }) {
+function DataTab({ expenses, refresh, onBackup }) {
   const [msg, setMsg] = useState("");
   const [paste, setPaste] = useState("");
+
+  // 모바일: 공유 시트로 카톡/드라이브에 바로 전송 (미지원 시 파일 다운로드).
+  async function shareNow() {
+    const ok = await onBackup();
+    setMsg(ok ? "백업을 공유했어요. 카톡 '나에게'나 드라이브에 저장해 두세요." : "백업이 취소됐어요.");
+  }
 
   function download() {
     const json = store.exportAll();
@@ -389,12 +450,14 @@ function DataTab({ expenses, refresh }) {
     a.download = `가계부백업_${today}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    store.markBackup(store.loadExpenses().length);
     setMsg("백업 파일을 내려받았어요.");
   }
 
   async function copyClipboard() {
     try {
       await navigator.clipboard.writeText(store.exportAll());
+      store.markBackup(store.loadExpenses().length);
       setMsg("백업 데이터를 클립보드에 복사했어요. 다른 주소 탭의 '붙여넣기'에 붙이세요.");
     } catch {
       setMsg("클립보드 복사 실패 — 파일 내보내기를 쓰세요.");
@@ -426,8 +489,9 @@ function DataTab({ expenses, refresh }) {
       </div>
 
       <h3>내보내기 (백업)</h3>
-      <p className="hint">현재 이 주소에 저장된 지출 {expenses.length}건.</p>
+      <p className="hint">현재 이 주소에 저장된 지출 {expenses.length}건. 폰에서는 <b>지금 백업</b>으로 카톡·드라이브에 바로 보낼 수 있어요.</p>
       <div className="data-btns">
+        <button onClick={shareNow}>지금 백업 (카톡/드라이브)</button>
         <button onClick={download}>파일로 내보내기</button>
         <button onClick={copyClipboard}>클립보드에 복사</button>
       </div>
